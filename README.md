@@ -17,6 +17,13 @@ await relay.enqueue_workflow({
 })
 ```
 
+![Relay dashboard](docs/dashboard-light.jpg)
+
+<details><summary>Dark mode</summary>
+
+![Relay dashboard, dark mode](docs/dashboard-dark.jpg)
+</details>
+
 ## Features
 
 - **Concurrent workers, no double-claims**: dequeue with `FOR UPDATE SKIP LOCKED`.
@@ -28,7 +35,10 @@ await relay.enqueue_workflow({
 - **DAG workflows**: dependency tracking, a failure cancels downstream steps, cycles are rejected.
 - **Cron schedules**: exactly-once firing across any number of schedulers, with no backlog storm after downtime.
 - **LISTEN/NOTIFY**: idle workers wake instantly; polling is only a fallback.
-- **Ops**: REST API (FastAPI), a live dashboard, Prometheus `/metrics` and `/healthz`.
+- **Ops**: REST API (FastAPI), Prometheus `/metrics` and `/healthz`.
+- **Live dashboard**: throughput chart with hover details and a table view, queue backlogs,
+  filterable job list, a job detail drawer (timeline, payload, error, retry or cancel),
+  an enqueue form, light and dark themes, mobile layout. One dependency-free HTML file.
 
 ## Performance
 
@@ -63,7 +73,8 @@ Or run everything with `docker compose up`.
 | `POST` | `/workflows` | enqueue a DAG: `{"steps": {"name": {"kind": ..., "depends_on": [...]}}}` |
 | `GET` | `/jobs`, `/jobs/{id}` | list/filter, inspect |
 | `POST` | `/jobs/{id}/cancel`, `/jobs/{id}/retry` | cancel queued jobs, replay dead ones |
-| `GET` | `/stats`, `/metrics`, `/healthz`, `/` | stats, Prometheus, health, dashboard |
+| `GET` | `/stats`, `/stats/throughput` | counts, latency, finished jobs per time bucket |
+| `GET` | `/metrics`, `/healthz`, `/` | Prometheus, health, dashboard |
 
 ## Testing
 
@@ -71,7 +82,7 @@ Or run everything with `docker compose up`.
 pytest -q
 ```
 
-39 tests, all against a **real PostgreSQL**. Locally that's an embedded
+40 tests, all against a **real PostgreSQL**. Locally that's an embedded
 server via `pgserver`; in CI it's a Postgres service container. They cover
 concurrent workers never running a job twice, crash recovery with fencing,
 heartbeats, transactional rollback, racing cron schedulers, DAG ordering and

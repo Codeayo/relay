@@ -363,7 +363,7 @@ class Relay:
             )
             recent = await cur.fetchone()
             await cur.execute(
-                """SELECT extract(epoch FROM now() - min(run_at)) AS oldest_ready_s
+                """SELECT extract(epoch FROM now() - min(run_at))::float8 AS oldest_ready_s
                      FROM relay_jobs WHERE status = 'queued' AND run_at <= now()"""
             )
             lag = await cur.fetchone()
@@ -375,6 +375,32 @@ class Relay:
             "last_minute": recent,
             "oldest_ready_age_s": (lag or {}).get("oldest_ready_s"),
         }
+
+    async def throughput(self, minutes: int = 15, bucket_s: int = 30) -> list[dict[str, Any]]:
+        """Finished jobs per time bucket, with empty buckets included (no gaps)."""
+        async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """WITH buckets AS (
+                       SELECT generate_series(
+                           date_bin(make_interval(secs => %(b)s),
+                                    now() - make_interval(mins => %(m)s),
+                                    timestamptz '2000-01-01'),
+                           now(), make_interval(secs => %(b)s)) AS t
+                   )
+                   SELECT b.t,
+                          count(j.id) FILTER (WHERE j.status = 'succeeded') AS succeeded,
+                          count(j.id) FILTER (WHERE j.status = 'dead') AS dead
+                     FROM buckets b
+                     LEFT JOIN relay_jobs j
+                       ON j.finished_at >= b.t
+                      AND j.finished_at < b.t + make_interval(secs => %(b)s)
+                    GROUP BY b.t ORDER BY b.t""",
+                {"m": minutes, "b": bucket_s},
+            )
+            rows = await cur.fetchall()
+        return [
+            {"t": r["t"].isoformat(), "succeeded": r["succeeded"], "dead": r["dead"]} for r in rows
+        ]
 
 
 async def _cancel_descendants(conn: AsyncConnection[Any], job_id: int, reason: str) -> None:

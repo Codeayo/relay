@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+from relay import JobSpec
 from relay.api import create_app
 
 
@@ -55,3 +56,14 @@ async def test_stats_metrics_health_dashboard(client):
     assert 'relay_jobs{queue="media",status="queued"} 1' in metrics
     assert (await client.get("/healthz")).json() == {"status": "ok"}
     assert "<title>Relay dashboard</title>" in (await client.get("/")).text
+
+
+async def test_throughput_series_has_no_gaps(client, relay):
+    job = await relay.enqueue(JobSpec("x"))
+    [claimed] = await relay.claim(["default"], "w", 1, 30)
+    await relay.complete(claimed)
+    series = (await client.get("/stats/throughput?minutes=5&bucket_s=30")).json()
+    assert 10 <= len(series) <= 12
+    assert sum(b["succeeded"] for b in series) == 1
+    assert series[-1]["succeeded"] == 1 or series[-2]["succeeded"] == 1
+    assert job.id

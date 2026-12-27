@@ -104,6 +104,12 @@ def create_app(dsn: str) -> FastAPI:
     async def stats() -> dict[str, Any]:
         return await relay().stats()
 
+    @app.get("/stats/throughput")
+    async def throughput(
+        minutes: int = Query(15, ge=1, le=1440), bucket_s: int = Query(30, ge=5, le=3600)
+    ) -> list[dict[str, Any]]:
+        return await relay().throughput(minutes, bucket_s)
+
     @app.get("/metrics", response_class=PlainTextResponse)
     async def metrics() -> str:
         s = await relay().stats()
