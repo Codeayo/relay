@@ -15,6 +15,7 @@ up after its lease was reassigned cannot overwrite the new attempt's outcome.
 
 from __future__ import annotations
 
+import builtins
 import random
 import uuid
 from dataclasses import dataclass
@@ -376,7 +377,9 @@ class Relay:
             "oldest_ready_age_s": (lag or {}).get("oldest_ready_s"),
         }
 
-    async def throughput(self, minutes: int = 15, bucket_s: int = 30) -> list[dict[str, Any]]:
+    async def throughput(
+        self, minutes: int = 15, bucket_s: int = 30
+    ) -> builtins.list[dict[str, Any]]:
         """Finished jobs per time bucket, with empty buckets included (no gaps)."""
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
