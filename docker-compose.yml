@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: relay
+      POSTGRES_DB: relay
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 20
+  api:
+    build: .
+    command: ["api", "--host", "0.0.0.0"]
+    environment:
+      RELAY_DSN: postgresql://postgres:relay@db:5432/relay
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 2s
+      retries: 20
+  worker:
+    build: .
+    command: ["worker", "--concurrency", "16"]
+    environment:
+      RELAY_DSN: postgresql://postgres:relay@db:5432/relay
+    depends_on:
+      db: { condition: service_healthy }

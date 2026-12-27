@@ -1,0 +1,53 @@
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        postgres: ["15", "16", "17"]
+        exclude:
+          - { python: "3.11", postgres: "15" }
+          - { python: "3.11", postgres: "17" }
+          - { python: "3.13", postgres: "15" }
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: relay
+          POSTGRES_DB: relay
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RELAY_TEST_DSN: postgresql://postgres:relay@localhost:5432/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e . pytest pytest-asyncio httpx ruff mypy
+      - run: ruff check src tests examples
+      - run: ruff format --check src tests examples
+      - run: mypy
+      - run: pytest -q
+      - name: benchmark
+        if: matrix.python == '3.12' && matrix.postgres == '16'
+        run: relay --dsn "$RELAY_TEST_DSN" bench --jobs 20000
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - run: |
+          curl -fsS localhost:8080/healthz
+          curl -fsS -X POST localhost:8080/jobs -H 'content-type: application/json' -d '{"kind":"demo"}'
+          for i in $(seq 1 30); do
+            curl -fsS localhost:8080/jobs/1 | grep -q '"succeeded"' && exit 0; sleep 1
+          done
+          docker compose logs; exit 1

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay dashboard</title>
+<style>
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#6b6b66; --line:#e2e2dc; --ok:#2f7d4f;
+          --warn:#a86b00; --bad:#b3261e; --card:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ececea; --muted:#9a9a94; --line:#2c2c2a; --card:#1e1e1d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:20px 28px; border-bottom:1px solid var(--line); display:flex;
+           justify-content:space-between; align-items:baseline; }
+  h1 { font-size:18px; margin:0; } .muted { color:var(--muted); }
+  main { padding:24px 28px; display:grid; gap:24px; max-width:1200px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .tile b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; background:var(--card);
+          border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); }
+  th { font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .s-succeeded { color:var(--ok); } .s-dead { color:var(--bad); } .s-running { color:var(--warn); }
+  button { font:inherit; padding:2px 8px; cursor:pointer; }
+  code { font-size:12px; }
+</style>
+</head>
+<body>
+<header><h1>Relay</h1><span class="muted" id="updated">loading…</span></header>
+<main>
+  <section class="tiles" id="tiles"></section>
+  <section><h2>Queues</h2><table id="queues"></table></section>
+  <section><h2>Recent jobs</h2><table id="jobs"></table></section>
+</main>
+<script>
+const STATUSES = ["waiting", "queued", "running", "succeeded", "dead", "cancelled"];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (v, d = 0) => v == null ? "–" : Number(v).toFixed(d);
+
+async function refresh() {
+  const [stats, jobs] = await Promise.all([
+    fetch("stats").then(r => r.json()), fetch("jobs?limit=25").then(r => r.json())]);
+  const m = stats.last_minute || {};
+  document.getElementById("tiles").innerHTML = [
+    ["Succeeded / min", fmt(m.succeeded_1m)], ["Dead / min", fmt(m.dead_1m)],
+    ["p50 latency (s)", fmt(m.p50_latency_s, 2)], ["p95 latency (s)", fmt(m.p95_latency_s, 2)],
+    ["Oldest ready job (s)", fmt(stats.oldest_ready_age_s, 1)],
+  ].map(([k, v]) => `<div class="tile"><span class="muted">${k}</span><b>${v}</b></div>`).join("");
+
+  const qs = Object.entries(stats.queues);
+  document.getElementById("queues").innerHTML =
+    `<tr><th>Queue</th>${STATUSES.map(s => `<th class="num">${s}</th>`).join("")}</tr>` +
+    (qs.length ? qs.map(([q, c]) => `<tr><td>${esc(q)}</td>${STATUSES.map(s =>
+      `<td class="num">${c[s] || 0}</td>`).join("")}</tr>`).join("")
+      : `<tr><td colspan="7" class="muted">No jobs yet.</td></tr>`);
+
+  document.getElementById("jobs").innerHTML =
+    "<tr><th>ID</th><th>Kind</th><th>Queue</th><th>Status</th><th class='num'>Attempts</th><th>Last error</th><th></th></tr>" +
+    jobs.map(j => `<tr><td>${j.id}</td><td><code>${esc(j.kind)}</code></td><td>${esc(j.queue)}</td>
+      <td class="s-${j.status}">${j.status}</td><td class="num">${j.attempts}/${j.max_attempts}</td>
+      <td class="muted">${esc((j.last_error || "").slice(0, 80))}</td>
+      <td>${j.status === "dead" ? `<button onclick="retry(${j.id})">Retry</button>` : ""}</td></tr>`).join("");
+  document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString();
+}
+async function retry(id) { await fetch(`jobs/${id}/retry`, {method: "POST"}); refresh(); }
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
